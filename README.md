@@ -85,6 +85,39 @@ H.264 with AAC sound.
 - **Sound.** Four POKEY channels: effects and sleigh bells, melody, bass,
   and the dog.
 
+## How the logo gets onto the Atari
+
+The Bárbaro Mojo logo on the closing card is not a sprite. An Atari
+sprite is only 8 pixels wide; the logo needs about 150. It is a strip of
+bitmap graphics instead, made in four steps.
+
+1. **From vector to pixels.** The logo starts as `src/barbaro-mojo.svg`.
+   It was rendered once to a large PNG with a transparent background
+   (`rsvg-convert -w 1600`), and the "CUBAN HOT SAUCE" line under the
+   wordmark was cut off, because lettering that small cannot be read at
+   Atari resolution. The result is `src/barbaro-mojo.png`. On the card,
+   that line is typed in the Atari's own font instead.
+2. **Shrink to Atari size.** `tools/logo2gr15.py` takes the PNG's
+   transparency as the logo's shape, trims the empty border and shrinks
+   it to 152 pixels wide. Atari pixels in this mode are 1.7 times wider
+   than they are tall, so the height is stretched to match: 28 rows. The
+   logo is then centred in a strip of 160 × 48 pixels.
+3. **Four values a pixel.** Each pixel becomes a number from 0 to 3
+   according to how much of it the logo covers: 0 for none, 3 for all,
+   1 and 2 for the partly covered pixels along the edges. Four pixels
+   are packed into each byte, which gives 40 bytes a row and 1,920 bytes
+   in all: the file `build/barbaro.gr15`.
+4. **Show it.** `src/santa.s` includes that file and copies it into
+   screen memory. The closing card's display list shows it as 48 rows of
+   ANTIC mode E, the Atari's 160-pixel, four-colour bitmap mode. Value 0
+   is black, and values 1, 2 and 3 are set to a dim, a medium and a
+   bright shade of one colour, so the edge pixels blend the logo into
+   the background. Changing that one colour every ten frames gives the
+   colour cycling.
+
+To try another logo, replace `src/barbaro-mojo.png` with a wide PNG on a
+transparent background and run `make`.
+
 ## Files
 
 | File | What it is |
