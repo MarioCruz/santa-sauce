@@ -1,0 +1,34 @@
+--- a/src/atari.c
++++ b/src/atari.c
+@@ -1444,6 +1444,31 @@
+ 
+ void Atari800_Frame(void)
+ {
++#ifdef VIDEO_RECORDING
++	/* Unattended recording: ATARI800_REC=<file> records ATARI800_REC_FRAMES
++	   frames from the first frame, then exits. */
++	{
++		static int rec_state = 0;
++		static int rec_frames = 0;
++		if (rec_state == 0) {
++			const char *name = getenv("ATARI800_REC");
++			const char *n = getenv("ATARI800_REC_FRAMES");
++			rec_state = -1;
++			if (name != NULL && n != NULL) {
++				rec_frames = atoi(n);
++				if (File_Export_StartRecording(name))
++					rec_state = 1;
++				else
++					Log_print("ATARI800_REC: cannot record to %s", name);
++			}
++		}
++		else if (rec_state == 1 && Atari800_nframes >= rec_frames) {
++			File_Export_StopRecording();
++			Atari800_Exit(FALSE);
++			exit(0);
++		}
++	}
++#endif
+ #ifndef BASIC
+ 	static int refresh_counter = 0;
+ 
