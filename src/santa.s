@@ -1,10 +1,11 @@
 ; santa.s - SANTA'S HOT SAUCE RUN: an animation for the Atari 8-bit.
 ;
-; Christmas Eve. Santa lands on a snowy roof and goes down the chimney.
+; Christmas Eve. Santa's sleigh crosses the sky; he lands on a snowy roof
+; and goes down the chimney.
 ; Inside, he comes out of the fireplace, walks past the Christmas tree
 ; and leaves three bottles of hot sauce on the table, next to a very
-; pleased dog. Then back up the chimney and away. It closes on the
-; Barbaro Mojo logo, and starts again.
+; pleased dog. Then back up the chimney, and the sleigh flies off. It
+; closes on the Barbaro Mojo logo, and starts again.
 ; Nothing to control: it plays by itself, like a video.
 ; The music is "Jingle Bells" (James Lord Pierpont, 1857; public domain).
 ;
@@ -28,12 +29,16 @@
 ;     sprites are in front, and the part of him still up the chimney is
 ;     simply not drawn.
 ;   - The dog is the fourth sprite. Its tail wags all the time.
+;   - The sleigh is Santa's three sprites showing a different shape, and
+;     the reindeer pulling it is the dog's sprite doing the same.
+;   - Santa's arm, when he reaches to the table, is two "missiles" (the
+;     small extra sprites): one in his suit's red, one in white.
 ;   - The closing card is a third display list: two lines of text around
 ;     a strip of four-colour graphics (ANTIC mode E) holding the logo,
 ;     src/barbaro-mojo.png converted by tools/logo2gr15.py. The strip is
 ;     black plus three brightnesses of one colour, which smooth the
 ;     logo's edges; that colour changes a few times a second.
-; Sound: channel 1 effects, 2 melody, 3 bass, 4 the dog.
+; Sound: channel 1 effects and sleigh bells, 2 melody, 3 bass, 4 the dog.
 
         .export start
 
@@ -62,10 +67,13 @@ HPOSP0  = $D000
 HPOSP1  = $D001
 HPOSP2  = $D002
 HPOSP3  = $D003
+HPOSM0  = $D004
+HPOSM1  = $D005
 SIZEP0  = $D008
 SIZEP1  = $D009
 SIZEP2  = $D00A
 SIZEP3  = $D00B
+SIZEM   = $D00C
 COLBK   = $D01A
 GRACTL  = $D01D
 AUDF1   = $D200
@@ -84,10 +92,11 @@ NMIEN   = $D40E
 
 ; --- memory -------------------------------------------------------------
 PM      = $3800         ; player/missile memory, 1K, double-line resolution
+MISSILE = PM + $180     ; Santa's arm
 PLAYER0 = PM + $200     ; Santa, red
 PLAYER1 = PM + $280     ; Santa, white
 PLAYER2 = PM + $300     ; Santa, skin
-PLAYER3 = PM + $380     ; the dog
+PLAYER3 = PM + $380     ; the dog; the reindeer
 FONT    = $3C00         ; our copy of the character set, 1K
 SCREEN  = $4000         ; screen memory, 2K:
 BANNER  = SCREEN        ;   the text line, 20 characters
@@ -121,13 +130,17 @@ ROOFX   = 48 + 4*(CHIMCOL+1)    ; Santa on the roof: centred on the chimney,
 ROOFUP  = 24 + 4*CHIMROW - SANTAH ;   standing on top of it,
 ROOFIN  = 24 + 4*CHIMROW        ;   and hidden inside it
 FIREX   = 48 + 4*3              ; Santa in the fireplace,
-STOPX   = 48 + 4*20             ;   and at the table
+STOPX   = 48 + 4*24             ;   and at the far end of his walk
 FLOORY  = 24 + 4*19 - SANTAH    ; standing on the floor
 FIRETOP = 24 + 4*13             ; top of the fireplace opening
 UPY     = FIRETOP - SANTAH      ; hidden up the chimney
 DOGX    = 48 + 4*33
 DOGH    = 12
 DOGY    = 24 + 4*19 - DOGH
+SLEIGHY = 32                    ; the sleigh's height as it arrives
+SLEIGHX = 16                    ; it starts here, off the left edge,
+SLEIGHGONE = 224                ;   and is gone here, off the right
+ARMY    = FLOORY + 9            ; Santa's arm, when he stands on the floor
 
 ; --- colours ------------------------------------------------------------
 WHITE   = $0E
@@ -152,6 +165,9 @@ santax: .res 1          ; Santa's position (x 0: not on screen)
 santay: .res 1
 oldsy:  .res 1          ; where he was last drawn
 clip:   .res 1          ; Santa is not drawn above this row (0: all of him)
+shape:  .res 1          ; what his sprites show: 0 Santa, SANTAH the sleigh
+sleigh: .res 1          ; non-zero while the sleigh is flying
+arm:    .res 1          ; frames left of Santa's arm being out
 given:  .res 1          ; bottles on the table
 hue:    .res 1          ; closing card: the logo's colour ($10 ... $F0),
 huet:   .res 1          ;   frames until it changes,
@@ -244,6 +260,9 @@ start:
 
         lda #DOGY
         sta oldpy
+        lda #%00001111          ; the arm: missiles 0 and 1, two rows. It
+        sta MISSILE+ARMY        ; is always there; its position decides
+        sta MISSILE+ARMY+1      ; whether it is seen
 
         lda #0                  ; sound: plain setup, music from the top
         sta AUDCTL
@@ -268,21 +287,22 @@ start:
 
         lda #>PM
         sta PMBASE
-        lda #$2A                ; normal playfield + player DMA
+        lda #$2E                ; normal playfield + player and missile DMA
         sta SDMCTL
-        lda #2                  ; turn players on
+        lda #3                  ; turn players and missiles on
         sta GRACTL
-        lda #1                  ; all four sprites double width
+        lda #1                  ; all four sprites double width,
         sta SIZEP0
         sta SIZEP1
         sta SIZEP2
         sta SIZEP3
+        lda #%00000101          ; and missiles 0 and 1
+        sta SIZEM
 
         jsr toroof
+        jsr launch
         lda #P_SKY
         sta phase
-        lda #120
-        sta timer
         ldx #MSGEVE
         jsr showmsg
 
@@ -332,7 +352,61 @@ vbi:
         sta HPOSP2
         lda dogx
         sta HPOSP3
+        lda arm                 ; the arm: beside Santa, or off screen
+        beq armpos
+        dec arm
+        clc
+        lda santax
+        adc #16
+        sta HPOSM0              ; red sleeve
+        adc #4
+armpos: sta HPOSM1              ; white glove
+        ldx arm
+        bne vbidone
+        stx HPOSM0
+        stx HPOSM1
+vbidone:
         jmp XITVBV
+
+; Start the sleigh off the left edge. Sprites go in front of the scenery,
+; so that it passes in front of the moon.
+launch:
+        lda #SANTAH
+        sta shape
+        lda #SLEIGHX
+        sta santax
+        lda #SLEIGHY
+        sta santay
+        lda #1
+        sta sleigh
+        sta GPRIOR
+        rts
+
+; Move the sleigh a pixel right, the reindeer ahead of it, with a bell
+; every 16 pixels. Returns "equal" when it has left the screen, and puts
+; the sprites back to Santa and the dog.
+sleighfly:
+        inc santax
+        clc
+        lda santax
+        adc #16
+        sta dogx
+        lda santax
+        and #15
+        bne @quiet
+        ldx #SFXBELL
+        jsr playsfx
+@quiet: lda santax
+        cmp #SLEIGHGONE
+        bne @going
+        lda #4
+        sta GPRIOR
+        lda #0
+        sta santax
+        sta dogx
+        sta sleigh
+        sta shape
+@going: rts
 
 ; Show the roof: scenery in front of sprites, no dog. Also puts back
 ; the colours the closing card changed.
@@ -410,8 +484,28 @@ story:
         pha
         rts                     ; "returns" into the phase's routine
 
-; Roof, quiet. Then Santa drops in from above.
-sky:    dec timer
+; The sleigh crosses the sky, bobbing a little.
+sky:    jsr sleighfly
+        beq @gone
+        lda santax
+        lsr a
+        lsr a
+        lsr a
+        and #7
+        tax
+        clc
+        lda wave,x
+        adc #SLEIGHY
+        sta santay
+        rts
+@gone:  lda #30
+        sta timer
+        lda #P_LAND
+        sta phase
+        rts
+
+; A moment of empty sky, then Santa drops in from above.
+land:   dec timer
         bne @wait
         lda #ROOFX
         sta santax
@@ -494,9 +588,15 @@ walk:   inc santax              ; across the room to the table
         sta phase
 @wait:  rts
 
-give:   dec timer               ; a bottle onto the table, three times
+give:   dec timer               ; a bottle onto the table, three times:
+        beq @place              ; the farthest spot first
+        lda timer
+        cmp #12                 ; the arm goes out a little before
         bne @wait
-        ldx given
+        lda #30
+        sta arm
+        rts
+@place: ldx given
         ldy spots,x
         lda #$4D                ; six characters: two wide, three tall
         sta ROOM+BOTROW*40,y
@@ -517,6 +617,8 @@ give:   dec timer               ; a bottle onto the table, three times
         lda #55
         sta timer
         inc given
+        lda #P_STEP
+        sta phase
         lda given
         cmp #BOTTLES
         bne @wait
@@ -525,6 +627,22 @@ give:   dec timer               ; a bottle onto the table, three times
         lda #170
         sta timer
         lda #P_ADMIRE
+        sta phase
+@wait:  rts
+
+step:   lda arm                 ; arm back in, then a step back to stand
+        bne @wait               ; by the next spot
+        dec santax
+        jsr bob
+        ldx given
+        lda santax
+        cmp stops,x
+        bne @wait
+        lda #FLOORY
+        sta santay
+        lda #36
+        sta timer
+        lda #P_GIVE
         sta phase
 @wait:  rts
 
@@ -586,18 +704,35 @@ out:    lda RTCLOK+2            ; out of the chimney
         sta phase
 @wait:  rts
 
-away:   dec santay              ; and up into the night
+away:   dec santay              ; up into the night, to the sleigh
         dec santay
         bne @wait
-        lda #0
-        sta santax
-        lda #90
-        sta timer
-        lda #P_END
+        jsr launch
+        lda #P_FLYOFF
         sta phase
 @wait:  rts
 
-end:    dec timer               ; quiet roof, then the closing card
+flyoff: jsr sleighfly           ; the sleigh climbs away
+        beq @gone
+        sec
+        lda santax
+        sbc #SLEIGHX
+        lsr a
+        lsr a
+        lsr a
+        sta tmp
+        sec
+        lda #SLEIGHY+26
+        sbc tmp
+        sta santay
+        rts
+@gone:  lda #40
+        sta timer
+        lda #P_END
+        sta phase
+        rts
+
+end:    dec timer               ; empty sky, then the closing card
         bne @wait
         lda #$20                ; its first colour: orange
         sta hue
@@ -642,10 +777,9 @@ card:   dec huet                ; the logo's colour moves on
         dex
         bpl @spot
         jsr toroof
+        jsr launch
         ldx #MSGEVE
         jsr showmsg
-        lda #120
-        sta timer
         lda #P_SKY
         sta phase
 @wait:  rts
@@ -663,8 +797,8 @@ bob:    lda santax
         rts
 
 ; ---------------------------------------------------------------------
-; Draw Santa's three layers at santay, wiping where he was. Rows above
-; clip are left empty.
+; Draw Santa's three layers (or the sleigh's) at santay, wiping where
+; they were. Rows above clip are left empty.
 drawsanta:
         ldx oldsy
         ldy #SANTAH
@@ -677,7 +811,9 @@ drawsanta:
         bne @wipe
         ldx santay
         stx oldsy
-        ldy #0
+        ldy shape               ; Santa's rows, or the sleigh's after them
+        lda #SANTAH
+        sta tmp
 @row:   lda santared,y
         sta PLAYER0,x
         lda santawhite,y
@@ -686,7 +822,7 @@ drawsanta:
         sta PLAYER2,x
         inx
         iny
-        cpy #SANTAH
+        dec tmp
         bne @row
         ldx santay
         lda #0
@@ -699,7 +835,8 @@ drawsanta:
         bne @clip
 @done:  rts
 
-; The dog: its tail wags all the time. While doghop counts down it hops,
+; The dog (or, with the sleigh, the reindeer in the same sprite): its
+; tail wags all the time. While doghop counts down it hops,
 ; and barks at the start of the hopping (channel 4: a low, buzzy tone in
 ; two pitches).
 dogstep:
@@ -716,9 +853,16 @@ dogstep:
 @pitch: sta AUDF4
         lda #$C8
 @sound: sta AUDC4
-@move:  lda #DOGY               ; this frame's height
+@move:  ldy #2*DOGH              ; the reindeer flies level with the sleigh
+        lda santay
+        ldx sleigh
+        bne @draw
+        ldx doghop
+        ldy #0
+        lda #DOGY               ; the dog: this frame's height
         sec
         sbc hoptab,x
+@draw:  sty tmp2
         pha
         ldx oldpy
         ldy #DOGH
@@ -730,11 +874,13 @@ dogstep:
         pla
         sta oldpy
         tax
-        lda RTCLOK+2            ; tail up or tail out, changing every
-        and #8                  ; eight frames
-        beq @up
+        lda RTCLOK+2            ; first or second picture (tail up or
+        and #8                  ; out; legs under or stretched), changing
+        beq @up                 ; every eight frames
         lda #DOGH
-@up:    tay
+@up:    clc
+        adc tmp2
+        tay
         lda #DOGH
         sta tmp
 @row:   lda dog,y
@@ -1023,6 +1169,8 @@ bset:   sta AUDC3
 phases:
 P_SKY    = (* - phases) / 2
         .word sky-1
+P_LAND   = (* - phases) / 2
+        .word land-1
 P_DROP   = (* - phases) / 2
         .word drop-1
 P_HO     = (* - phases) / 2
@@ -1035,6 +1183,8 @@ P_WALK   = (* - phases) / 2
         .word walk-1
 P_GIVE   = (* - phases) / 2
         .word give-1
+P_STEP   = (* - phases) / 2
+        .word step-1
 P_ADMIRE = (* - phases) / 2
         .word admire-1
 P_BACK   = (* - phases) / 2
@@ -1045,6 +1195,8 @@ P_OUT    = (* - phases) / 2
         .word out-1
 P_AWAY   = (* - phases) / 2
         .word away-1
+P_FLYOFF = (* - phases) / 2
+        .word flyoff-1
 P_END    = (* - phases) / 2
         .word end-1
 P_CARD   = (* - phases) / 2
@@ -1115,9 +1267,16 @@ SFXAWAY = * - sfxtab
         .byte $70, $FC, $A6, 26         ; rising whistle as he flies off
 SFXLAND = * - sfxtab
         .byte $18, $00, $A8, 5          ; clink: a bottle on the table
+SFXBELL = * - sfxtab
+        .byte $0C, $00, $A4, 3          ; sleigh bell
 
-; The bottles' left columns on the table.
-spots:  .byte 25, 27, 29
+; The bottles' left columns on the table, in the order they arrive, and
+; where Santa stands for each: his arm reaches 20 pixels from his left.
+spots:  .byte 29, 27, 25
+stops:  .byte STOPX, STOPX-8, STOPX-16
+
+; The sleigh's bobbing, by its position.
+wave:   .byte 0, 0, 1, 2, 2, 2, 1, 0
 
 ; The dog's hopping: how far off the floor it is, by frames left.
 hoptab: .byte 0
@@ -1153,8 +1312,35 @@ dog:    .byte %00101000         ; ears
         .byte %00101110
         .byte %01101110
         .assert * - dog = 2*DOGH, error, "dog height"
+; The reindeer, flying right: legs under, legs stretched.
+        .byte %00000101         ; antlers
+        .byte %00000111
+        .byte %00000110         ; head
+        .byte %00000111         ; nose
+        .byte %00000110
+        .byte %11111110         ; tail and body
+        .byte %01111110
+        .byte %01111100
+        .byte %01000100         ; legs
+        .byte %01000100
+        .byte %00000000
+        .byte %00000000
+        .byte %00000101
+        .byte %00000111
+        .byte %00000110
+        .byte %00000111
+        .byte %00000110
+        .byte %11111110
+        .byte %01111110
+        .byte %01111100
+        .byte %10000010
+        .byte %00000001
+        .byte %00000000
+        .byte %00000000
+        .assert * - dog = 4*DOGH, error, "reindeer height"
 
-; Santa, 8 pixels wide and 24 rows tall, in three layers.
+; Santa, 8 pixels wide and 24 rows tall, in three layers. Each layer is
+; followed by the same layer of the sleigh, also 24 rows.
 santared:
         .byte %00000000
         .byte %00111000         ; hat
@@ -1180,6 +1366,18 @@ santared:
         .byte %00000000
         .byte %01100110         ; boots
         .byte %11100111
+        ; the sleigh, red: Santa's hat, the sleigh's body
+        .byte %00011000
+        .byte %00111000
+        .byte %00000000
+        .byte %00000000
+        .byte %00000000
+        .byte %11000001
+        .byte %11111111
+        .byte %11111111
+        .byte %01111110
+        .res 15, 0
+        .assert * - santared = 2*SANTAH, error, "red rows"
 santawhite:
         .byte %00011000         ; pom-pom
         .byte %00000000
@@ -1205,6 +1403,20 @@ santawhite:
         .byte %01100110         ; boot tops
         .byte %00000000
         .byte %00000000
+        ; the sleigh, white: hat trim, beard, struts and runner
+        .byte %00000000
+        .byte %00000000
+        .byte %00111100
+        .byte %00000000
+        .byte %00111100
+        .byte %00011000
+        .byte %00000000
+        .byte %00000000
+        .byte %00000000
+        .byte %00100101
+        .byte %11111110
+        .res 13, 0
+        .assert * - santawhite = 2*SANTAH, error, "white rows"
 santaskin:
         .byte %00000000
         .byte %00000000
@@ -1216,7 +1428,11 @@ santaskin:
         .byte %01111110
         .byte %00111100
         .res 15, 0
-        .assert * - santaskin = SANTAH, error, "Santa height"
+        ; the sleigh, skin: Santa's face
+        .res 3, 0
+        .byte %00111000
+        .res 20, 0
+        .assert * - santaskin = 2*SANTAH, error, "skin rows"
 
 ; Our scenery characters, for ANTIC mode 4: four pixels a row, each
 ; '.' background, 'w' white, 'r' red or 's' the third colour: slate on
@@ -1610,9 +1826,9 @@ top:    .byte $70,$70,$70       ; 24 blank lines (top of every screen)
 roofdl: dlist ROOF
 roomdl: dlist ROOM
 
-; The closing card: text, logo strip, text, in the middle of the screen.
+; The closing card: text, logo strip, two lines of text.
 carddl: .byte $70,$70,$70       ; 24 blank lines (top of every screen)
-        .byte $70,$70,$70,$70   ; 32 more
+        .byte $70,$70           ; 16 more
         .byte $46               ; a line of text (mode 6) + its address
         .addr cardfrom
         .byte $70,$70           ; 16 blank lines
@@ -1622,11 +1838,15 @@ carddl: .byte $70,$70,$70       ; 24 blank lines (top of every screen)
         .byte $70,$70
         .byte $46
         .addr cardwhat
+        .byte $70,$70,$70
+        .byte $46
+        .addr cardurl
         .byte $41
         .addr carddl
 
 ; Screen codes for the text modes 6 and 7: ASCII - 32, top two bits the
-; colour: $00 white, $40 red, $C0 green (salmon on the closing card).
+; colour: $00 white, $40 red, $C0 green. On the closing card $C0 is
+; salmon and $80 the brightest of the logo's three shades.
 .macro  scr     str, colour
         .repeat .strlen(str), i
         .byte   (.strat(str, i) - 32) | colour
@@ -1654,7 +1874,9 @@ cardfrom:
         scr "   A PRESENT FROM   ", $C0
 cardwhat:
         scr "  CUBAN HOT SAUCE   ", $C0
-        .assert * - cardfrom = 40, error, "card lines are 20 characters"
+cardurl:                        ; in the logo's own changing colour
+        scr "  BARBAROMOJO.COM   ", $80
+        .assert * - cardfrom = 60, error, "card lines are 20 characters"
 
 ; The logo strip (the copy at start takes 8 whole pages from here).
 logo:   .incbin "barbaro.gr15"

@@ -6,15 +6,19 @@ written in 6502 assembly. It plays by itself, like a video, and loops.
 Made by Mario Cruz (Mario the Maker) for [Bárbaro Mojo](https://barbaromojo.com)
 Cuban hot sauce.
 
+**[Watch the video](video/santa.mp4)** (27 seconds, with sound)
+
 ## The story
 
-1. **Christmas Eve.** Santa drops onto a snowy roof.
+1. **Christmas Eve.** Santa's sleigh crosses the night sky, bells ringing,
+   and he drops onto a snowy roof.
 2. **Down the chimney.** He comes out of the fireplace, feet first.
-3. **Hot sauce delivery.** He walks past the Christmas tree and leaves
-   three bottles of Bárbaro Mojo on the table. The dog by the table hops
-   and barks every time.
-4. **To all a good night.** Back up the chimney and away.
-5. **Closing card.** The Bárbaro Mojo logo, changing colour.
+3. **Hot sauce delivery.** He walks past the Christmas tree and sets three
+   bottles of Bárbaro Mojo on the table, reaching out for each one. The
+   dog by the table hops and barks every time.
+4. **To all a good night.** Back up the chimney, and the sleigh climbs away.
+5. **Closing card.** The Bárbaro Mojo logo, changing colour, with
+   barbaromojo.com.
 
 The music is the chorus of "Jingle Bells" (James Lord Pierpont, 1857;
 public domain).
@@ -34,7 +38,7 @@ make boot   # boot the disk in the emulator, as a real Atari would
 ## Making the video
 
 ```
-make video  # video/santa.mp4: one loop, with sound (not kept in the repository)
+make video  # video/santa.mp4: one loop, with sound
 ```
 
 This needs `ffmpeg` and `atari800-rec`: atari800 7.2.1 built with
@@ -60,10 +64,15 @@ H.264 with AAC sound.
   hides the part of him inside it; in the room, the part of him still up
   the chimney is simply not drawn.
 - **The dog** is the fourth sprite, with two pictures for its wagging tail.
+- **The sleigh** is Santa's three sprites showing a different shape, and
+  the reindeer is the dog's sprite doing the same.
+- **Santa's arm** is two "missiles", the small extra sprites: a red
+  sleeve and a white glove.
 - **The closing card** shows the logo as a strip of ANTIC mode E graphics
   in three brightnesses of one colour, which smooth its edges; that
   colour changes six times a second.
-- **Sound.** Four POKEY channels: effects, melody, bass, and the dog.
+- **Sound.** Four POKEY channels: effects and sleigh bells, melody, bass,
+  and the dog.
 
 ## Files
 
@@ -76,6 +85,7 @@ H.264 with AAC sound.
 | `tools/logo2gr15.py` | Converts the wordmark to Atari graphics |
 | `tools/xex2atr.py` | Builds the bootable disk image |
 | `tools/make_video.py`, `tools/atari800-rec.patch` | Video export |
+| `video/santa.mp4` | The finished video |
 
 ## The name and logo
 
