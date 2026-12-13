@@ -23,6 +23,17 @@ Cuban hot sauce.
 The music is the chorus of "Jingle Bells" (James Lord Pierpont, 1857;
 public domain).
 
+## How it was made
+
+I built this on [Omarchy](https://omarchy.org/) Linux, in an IDE that
+pushes each build straight to the Atari 800 emulator, so I could test
+every change in real time.
+
+Once I was happy with it, I asked Claude what I was missing and what I
+could add. The sleigh in the air was Claude's idea, and so were Santa's
+reaching arm and the web address on the closing card, from the same
+list. Those are the second commit in this repository.
+
 ## Build and run
 
 You need [cc65](https://cc65.github.io/) (for `ca65`/`ld65`), Python 3,
