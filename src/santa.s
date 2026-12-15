@@ -33,11 +33,14 @@
 ;     the reindeer pulling it is the dog's sprite doing the same.
 ;   - Santa's arm, when he reaches to the table, is two "missiles" (the
 ;     small extra sprites): one in his suit's red, one in white.
-;   - The closing card is a third display list: two lines of text around
+;   - The closing card is a third display list: a string of lights, text,
 ;     a strip of four-colour graphics (ANTIC mode E) holding the logo,
-;     src/barbaro-mojo.png converted by tools/logo2gr15.py. The strip is
-;     black plus three brightnesses of one colour, which smooth the
-;     logo's edges; that colour changes a few times a second.
+;     and a small snowy scene where Santa and the dog are sprites again.
+;     The logo is src/barbaro-mojo.png converted by tools/logo2gr15.py:
+;     black plus three brightnesses of one colour, which smooth its
+;     edges; that colour changes a few times a second. Interrupts change
+;     all the colours twice on the way down, so that the lights, the logo
+;     and the scene each have their own.
 ; Sound: channel 1 effects and sleigh bells, 2 melody, 3 bass, 4 the dog.
 
         .export start
@@ -74,6 +77,10 @@ SIZEP1  = $D009
 SIZEP2  = $D00A
 SIZEP3  = $D00B
 SIZEM   = $D00C
+COLPF0  = $D016
+COLPF1  = $D017
+COLPF2  = $D018
+COLPF3  = $D019
 COLBK   = $D01A
 GRACTL  = $D01D
 AUDF1   = $D200
@@ -104,6 +111,8 @@ ROOF    = SCREEN + $20  ;   the roof picture, 22 rows of 40
 ROOM    = SCREEN + $400 ;   the room picture, 22 rows of 40
 LOGO    = SCREEN + $800 ; the logo strip, 48 rows of 40: just under 2K
 LOGOROWS = 48
+LIGHTS  = SCREEN + $1000 ; closing card: the string of lights, 40,
+CARDPIC = LIGHTS + 40   ;   and the scene at the bottom, 8 rows of 40
 
 ROWS    = 22
 
@@ -154,11 +163,20 @@ TAN     = $2A           ; the dog
 SALMON  = $3A           ; the closing card's text
 CARDTIME = 330          ; frames the closing card stays up
 HUESTEP = 10            ; frames between its changes of colour
+BULBSTEP = 20           ; frames between changes of the lights
+
+; --- the closing card's scene: sprite row = 80 + 4 * its character row ----
+CARDSC  = 2*ROWS                ; its row colours come after the room's
+CARDX   = 48 + 4*12             ; Santa,
+CARDY   = 80 + 4*6 - SANTAH + 1 ;   standing in the snow,
+CARDDOGX = 48 + 4*25            ; and the dog
+CARDDOGY = 80 + 4*6 - DOGH + 1
 
         .zeropage
 vars:
 dliidx: .res 1          ; which row's colour comes next
-scene:  .res 1          ; first row colour of this scene: 0 roof, ROWS room
+scene:  .res 1          ; first row colour of this scene: 0 roof, ROWS room,
+                        ;   CARDSC closing card
 phase:  .res 1          ; where we are in the story
 timer:  .res 1          ; frames left in this part of it
 santax: .res 1          ; Santa's position (x 0: not on screen)
@@ -172,6 +190,9 @@ given:  .res 1          ; bottles on the table
 hue:    .res 1          ; closing card: the logo's colour ($10 ... $F0),
 huet:   .res 1          ;   frames until it changes,
 cardt:  .res 2          ;   frames until the card goes away
+bulb:   .res 1          ;   which way round the lights' colours are (0-2),
+bulbt:  .res 1          ;   frames until they change
+dogy:   .res 1          ; the dog's height when it is not hopping
 dogx:   .res 1          ; the dog's x (0 on the roof: not on screen)
 doghop: .res 1          ; frames left of the dog's hopping
 oldpy:  .res 1          ; where the dog was last drawn
@@ -217,6 +238,8 @@ start:
         sta SCREEN+$500,x
         sta SCREEN+$600,x
         sta SCREEN+$700,x
+        sta LIGHTS,x
+        sta LIGHTS+$100,x
         sta PM,x
         sta PM+$100,x
         sta PM+$200,x
@@ -246,6 +269,16 @@ start:
         lda #>roomruns
         sta ptr+1
         jsr drawruns
+        lda #<cardruns
+        sta ptr
+        lda #>cardruns
+        sta ptr+1
+        jsr drawruns
+        ldx #39                 ; the string of lights
+@light: lda lights,x
+        sta LIGHTS,x
+        dex
+        bpl @light
 
         lda #<logo              ; the logo strip goes to its own place in
         sta ptr                 ; screen memory (copied by the page, so a
@@ -259,6 +292,7 @@ start:
         jsr copypages
 
         lda #DOGY
+        sta dogy
         sta oldpy
         lda #%00001111          ; the arm: missiles 0 and 1, two rows. It
         sta MISSILE+ARMY        ; is always there; its position decides
@@ -335,11 +369,59 @@ dli:    pha
         pla
         rti
 
+; The closing card's first two interrupts, both in blank lines. Each one
+; names the next; after them, dli colours the rows of the scene.
+; First, above the logo: its three shades, and the text under it.
+logodli:
+        pha
+        lda hue
+        ora #$04
+        sta COLPF0
+        lda hue
+        ora #$08
+        sta COLPF1
+        lda hue
+        ora #$0C
+        sta COLPF2
+        lda #SALMON
+        sta COLPF3
+        lda #<scenedli
+        sta VDSLST
+        lda #>scenedli
+        sta VDSLST+1
+        pla
+        rti
+
+; Second, above the scene: the colours of the room, on a night sky.
+scenedli:
+        pha
+        lda #WHITE
+        sta COLPF0
+        lda #RED
+        sta COLPF1
+        lda #BROWN
+        sta COLPF2
+        lda #GREEN
+        sta COLPF3
+        lda #<dli
+        sta VDSLST
+        lda #>dli
+        sta VDSLST+1
+        pla
+        jmp dli                 ; and the sky colour of its first row
+
 ; ---------------------------------------------------------------------
 ; Once per frame.
 vbi:
         lda scene
         sta dliidx
+        cmp #CARDSC
+        bne @play
+        lda #<logodli           ; the closing card starts with its own
+        sta VDSLST              ; interrupts
+        lda #>logodli
+        sta VDSLST+1
+@play:
         jsr music
         jsr sfx
         jsr snow
@@ -447,29 +529,49 @@ toroom:
         sta scene
         lda #DOGX
         sta dogx
+        lda #DOGY
+        sta dogy
         rts
 
-; Show the closing card: black, salmon text, the logo in three
-; brightnesses of the colour in hue.
+; Show the closing card, with Santa and the dog in its scene.
 tocard:
         lda #<carddl
         sta SDLSTL
         lda #>carddl
         sta SDLSTL+1
+        lda #CARDSC
+        sta scene
         lda #0
         sta COLOR4
-        lda #SALMON
-        sta COLOR3
-logocolour:
-        lda hue
-        ora #$04
+        sta clip
+        sta shape
+        lda #1                  ; sprites in front
+        sta GPRIOR
+        lda #WHITE
         sta COLOR0
-        lda hue
-        ora #$08
+        lda #CARDX
+        sta santax
+        lda #CARDY
+        sta santay
+        lda #CARDDOGX
+        sta dogx
+        lda #CARDDOGY
+        sta dogy
+        lda #HOPS               ; the dog says happy holidays too
+        sta doghop
+        lda #BULBSTEP
+        sta bulbt
+
+; The colours of the lights and of the big letters: red, gold and green,
+; moved along by bulb.
+bulbcolour:
+        ldx bulb
+        lda bulbs,x
         sta COLOR1
-        lda hue
-        ora #$0C
+        lda bulbs+1,x
         sta COLOR2
+        lda bulbs+2,x
+        sta COLOR3
         rts
 
 ; ---------------------------------------------------------------------
@@ -757,8 +859,29 @@ card:   dec huet                ; the logo's colour moves on
         bne @hue                ; skip $00: that is grey
         lda #$10
 @hue:   sta hue
-        jsr logocolour
-@time:  lda cardt               ; count the card down
+@time:  dec bulbt               ; the lights twinkle
+        bne @bob
+        lda #BULBSTEP
+        sta bulbt
+        dec bulb
+        bpl @bulb
+        lda #2
+        sta bulb
+@bulb:  jsr bulbcolour
+@bob:   lda RTCLOK+2            ; Santa bounces a little
+        and #16
+        cmp #16                 ; (carry: set in every other 16 frames)
+        lda #CARDY
+        sbc #0
+        sta santay
+        lda cardt+1             ; another bark half way
+        bne @count
+        lda cardt
+        cmp #CARDTIME/2
+        bne @count
+        lda #HOPS
+        sta doghop
+@count: lda cardt               ; count the card down
         bne @low
         dec cardt+1
 @low:   dec cardt
@@ -859,7 +982,7 @@ dogstep:
         bne @draw
         ldx doghop
         ldy #0
-        lda #DOGY               ; the dog: this frame's height
+        lda dogy                ; the dog: this frame's height
         sec
         sbc hoptab,x
 @draw:  sty tmp2
@@ -1700,6 +1823,40 @@ glyphs:
         pix4 "rr.."
         pix4 "rr.."
         pix4 "rr.."
+        ; $61: string of lights: the wire between two bulbs
+        pix4 ".ww."
+        pix4 "w..w"
+        pix4 "...."
+        pix4 "...."
+        pix4 "...."
+        pix4 "...."
+        pix4 "...."
+        pix4 "...."
+        ; $62: a bulb in the second colour
+        pix4 "...."
+        pix4 "wwww"
+        pix4 ".ww."
+        pix4 ".rr."
+        pix4 "rrrr"
+        pix4 "rrrr"
+        pix4 "rrrr"
+        pix4 ".rr."
+        ; $63: a bulb in the third colour (inverse: the fourth)
+        pix4 "...."
+        pix4 "wwww"
+        pix4 ".ww."
+        pix4 ".ss."
+        pix4 "ssss"
+        pix4 "ssss"
+        pix4 "ssss"
+        pix4 ".ss."
+        ; $64: top of the snow on the ground
+        pix4 ".ww."
+        .repeat 7
+        pix4 "wwww"
+        .endrepeat
+        ; $65: snow
+        same8 "wwww"
 GLYPHS  = (* - glyphs) / 8
         .assert GLYPHS <= 64, error, "too many characters"
 
@@ -1726,17 +1883,23 @@ starat: star 0, 5
 STARS   = (* - starat) / 2
 
 ; The room, as runs of one character: row, column, character, count.
-.macro  run     row, col, char, count
-        .word   ROOM + (row)*40 + (col)
+.macro  runat   picture, row, col, char, count
+        .word   picture + (row)*40 + (col)
         .byte   char, count
 .endmacro
-; One row of the tree, hw characters either side of its middle.
-.macro  tree    row, hw
-        run row, 15-(hw), $D6, 1
+.macro  run     row, col, char, count
+        runat ROOM, row, col, char, count
+.endmacro
+; One row of a tree, hw characters either side of column mid.
+.macro  treeat  picture, row, mid, hw
+        runat picture, row, mid-(hw), $D6, 1
         .if (hw) > 1
-        run row, 16-(hw), $D1, 2*(hw)-2
+        runat picture, row, mid+1-(hw), $D1, 2*(hw)-2
         .endif
-        run row, 14+(hw), $D7, 1
+        runat picture, row, mid-1+(hw), $D7, 1
+.endmacro
+.macro  tree    row, hw
+        treeat ROOM, row, 15, hw
 .endmacro
 
 roomruns:
@@ -1797,6 +1960,60 @@ roomruns:
         .endrepeat
         .byte 0, 0, 0, 0        ; end
 
+; The closing card's scene: two small trees, three bottles, and snow.
+.macro  smalltree mid
+        runat CARDPIC, 0, mid-1, $5D, 1
+        runat CARDPIC, 0, mid, $5E, 1
+        treeat CARDPIC, 1, mid, 1
+        treeat CARDPIC, 2, mid, 2
+        treeat CARDPIC, 3, mid, 3
+        treeat CARDPIC, 4, mid, 4
+        runat CARDPIC, 2, mid-1, $D8, 1
+        runat CARDPIC, 3, mid, $D9, 1
+        runat CARDPIC, 4, mid-2, $D8, 1
+        runat CARDPIC, 4, mid+1, $D8, 1
+        runat CARDPIC, 5, mid-1, $51, 2
+.endmacro
+cardruns:
+        smalltree 5
+        smalltree 35
+        .repeat 3, i            ; bottles
+        runat CARDPIC, 3, 17+2*i, $4D, 1
+        runat CARDPIC, 3, 18+2*i, $4E, 1
+        runat CARDPIC, 4, 17+2*i, $4F, 1
+        runat CARDPIC, 4, 18+2*i, $50, 1
+        runat CARDPIC, 5, 17+2*i, $5F, 1
+        runat CARDPIC, 5, 18+2*i, $60, 1
+        .endrepeat
+        .repeat 6, i            ; falling snow
+        runat CARDPIC, i, 0, $47+(i & 1), 1
+        runat CARDPIC, i, 10, $45+(i & 1), 1
+        runat CARDPIC, i, 24, $46-(i & 1), 1
+        runat CARDPIC, i, 30, $48-(i & 1), 1
+        .endrepeat
+        .repeat 2, i
+        runat CARDPIC, i, 14, $48-(i & 1), 1
+        runat CARDPIC, i, 18, $46-(i & 1), 1
+        runat CARDPIC, i, 21, $47+(i & 1), 1
+        runat CARDPIC, i, 27, $45+(i & 1), 1
+        .endrepeat
+        runat CARDPIC, 6, 0, $64, 40    ; the ground
+        runat CARDPIC, 7, 0, $65, 40
+        .byte 0, 0, 0, 0        ; end
+
+; The string of lights: wire and bulb in turn, the bulbs in three colours.
+lights: .repeat 20, i
+        .byte $61
+        .if i .mod 3 = 0
+        .byte $62
+        .elseif i .mod 3 = 1
+        .byte $63
+        .else
+        .byte $E3
+        .endif
+        .endrepeat
+bulbs:  .byte $48, $1C, $CA, $48, $1C   ; red, gold, green, and round again
+
 ; Background colour of each row: first the roof's 22 rows (17 of sky, the
 ; snowy roof top, four of shingles, whose gaps show it), then the room's
 ; (19 of wall, 3 of floor).
@@ -1808,6 +2025,9 @@ rowcol: .byte $90, $90, $90, $90, $92, $92, $92, $92
         .res 19, $94
         .res 3, $F6
         .assert * - rowcol = 2*ROWS, error, "one colour per room row"
+        .byte $90, $90, $92, $92, $94, $94 ; the closing card's scene,
+        .byte WHITE, WHITE      ;   its snow, and on down to the screen's edge
+        .assert * - rowcol = CARDSC + 8, error, "one colour per card row"
 
 ; Display lists, one per scene. $80 added to an instruction asks for an
 ; interrupt at the end of that row. 192 scan lines in all.
@@ -1826,27 +2046,41 @@ top:    .byte $70,$70,$70       ; 24 blank lines (top of every screen)
 roofdl: dlist ROOF
 roomdl: dlist ROOM
 
-; The closing card: text, logo strip, two lines of text.
+; The closing card: lights, text, logo strip, two lines of text, scene.
+; 192 scan lines here too.
 carddl: .byte $70,$70,$70       ; 24 blank lines (top of every screen)
-        .byte $70,$70           ; 16 more
-        .byte $46               ; a line of text (mode 6) + its address
-        .addr cardfrom
-        .byte $70,$70           ; 16 blank lines
+        .byte $44               ; the string of lights (mode 4) + its address
+        .addr LIGHTS
+        .byte $70               ; 8 blank lines
+        .byte $47               ; big text (mode 7)
+        .addr cardhappy
+        .byte $50               ; 6 blank lines
+        .byte $06               ; small text (mode 6), from the next 20 bytes
+        .byte $D0               ; 6 blank lines, and logodli
         .byte $4E               ; the logo: rows of mode E
         .addr LOGO
         .res  LOGOROWS-1, $0E
-        .byte $70,$70
+        .byte $50
         .byte $46
         .addr cardwhat
-        .byte $70,$70,$70
-        .byte $46
-        .addr cardurl
+        .byte $30               ; 4 blank lines
+        .byte $06
+        .byte $90               ; 2 blank lines, and scenedli
+        .byte $C4               ; the scene: rows of mode 4
+        .addr CARDPIC
+        .res  6, $84
+        .byte $04
         .byte $41
         .addr carddl
+        ; The video chip cannot follow a display list across a 1K line.
+        .assert roofdl / $400 = (roomdl - 1) / $400, lderror, "roofdl crosses a 1K line"
+        .assert roomdl / $400 = (carddl - 1) / $400, lderror, "roomdl crosses a 1K line"
+        .assert carddl / $400 = (* - 1) / $400, lderror, "carddl crosses a 1K line"
 
 ; Screen codes for the text modes 6 and 7: ASCII - 32, top two bits the
-; colour: $00 white, $40 red, $C0 green. On the closing card $C0 is
-; salmon and $80 the brightest of the logo's three shades.
+; colour: $00 white, $40 red, $C0 green. On the closing card, above the
+; logo $40, $80 and $C0 are the lights' colours; below it $C0 is salmon
+; and $80 the brightest of the logo's three shades.
 .macro  scr     str, colour
         .repeat .strlen(str), i
         .byte   (.strat(str, i) - 32) | colour
@@ -1870,16 +2104,32 @@ MSGNIGHT = * - messages
         scr "TO ALL A GOOD NIGHT!", $C0
         .assert * - messages = 6*20, error, "messages are 20 characters"
 
-cardfrom:
-        scr "   A PRESENT FROM   ", $C0
+; The logo strip (the copy at start takes 8 whole pages from here).
+logo:   .incbin "barbaro.gr15"
+        .assert * - logo = LOGOROWS*40, error, "logo strip size"
+
+; The closing card's four lines of text.
+cardhappy:                      ; each letter the colour of a bulb
+        scr "   H", $40
+        scr "A", $80
+        scr "P", $C0
+        scr "P", $40
+        scr "Y", $80
+        scr " H", $C0
+        scr "O", $40
+        scr "L", $80
+        scr "I", $C0
+        scr "D", $40
+        scr "A", $80
+        scr "Y", $C0
+        scr "S", $40
+        scr "   ", $00
+        scr "        FROM        ", $00
 cardwhat:
         scr "  CUBAN HOT SAUCE   ", $C0
 cardurl:                        ; in the logo's own changing colour
         scr "  BARBAROMOJO.COM   ", $80
-        .assert * - cardfrom = 60, error, "card lines are 20 characters"
-
-; The logo strip (the copy at start takes 8 whole pages from here).
-logo:   .incbin "barbaro.gr15"
-        .assert * - logo = LOGOROWS*40, error, "logo strip size"
+        .assert * - cardhappy = 80, error, "card lines are 20 characters"
+        .assert cardhappy / $1000 = (* - 1) / $1000, lderror, "card text crosses a 4K line"
 
         .assert * <= PM, lderror, "program runs into the sprite memory"

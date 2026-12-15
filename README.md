@@ -17,8 +17,9 @@ Cuban hot sauce.
    bottles of Bárbaro Mojo on the table, reaching out for each one. The
    dog by the table hops and barks every time.
 4. **To all a good night.** Back up the chimney, and the sleigh climbs away.
-5. **Closing card.** The Bárbaro Mojo logo, changing colour, with
-   barbaromojo.com.
+5. **Happy Holidays.** Big letters under a string of twinkling lights, the
+   Bárbaro Mojo logo changing colour, barbaromojo.com, and Santa, the dog
+   and three bottles out in the snow.
 
 The music is the chorus of "Jingle Bells" (James Lord Pierpont, 1857;
 public domain).
@@ -81,7 +82,9 @@ H.264 with AAC sound.
   sleeve and a white glove.
 - **The closing card** shows the logo as a strip of ANTIC mode E graphics
   in three brightnesses of one colour, which smooth its edges; that
-  colour changes six times a second.
+  colour changes six times a second. Interrupts swap the colours on the
+  way down the screen, so the lights, the logo and the snowy scene each
+  have their own.
 - **Sound.** Four POKEY channels: effects and sleigh bells, melody, bass,
   and the dog.
 
